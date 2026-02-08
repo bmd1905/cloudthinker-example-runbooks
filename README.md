@@ -1,6 +1,6 @@
 # CloudThinker Runbook Repository
 
-Operational runbooks for CloudThinker's cloud infrastructure and services.
+Operational runbooks for CloudThinker's Incident Management.
 
 ## Structure
 
