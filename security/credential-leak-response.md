@@ -95,7 +95,7 @@ Look for:
 # Search CloudTrail for usage of the compromised access key
 aws cloudtrail lookup-events \
   --lookup-attributes AttributeKey=AccessKeyId,AttributeValue=${COMPROMISED_ACCESS_KEY_ID} \
-  --start-time $(date -u -v-24H +%Y-%m-%dT%H:%M:%SZ) \
+  --start-time $(date -u -v-24H +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ) \
   --end-time $(date -u +%Y-%m-%dT%H:%M:%SZ) \
   --region us-east-1 \
   --query 'Events[].{Time:EventTime,Name:EventName,Source:EventSource,IP:sourceIPAddress}'
@@ -103,18 +103,18 @@ aws cloudtrail lookup-events \
 # Check for any new IAM users or roles created (privilege escalation)
 aws cloudtrail lookup-events \
   --lookup-attributes AttributeKey=EventName,AttributeValue=CreateUser \
-  --start-time $(date -u -v-24H +%Y-%m-%dT%H:%M:%SZ) \
+  --start-time $(date -u -v-24H +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ) \
   --region us-east-1
 
 aws cloudtrail lookup-events \
   --lookup-attributes AttributeKey=EventName,AttributeValue=CreateRole \
-  --start-time $(date -u -v-24H +%Y-%m-%dT%H:%M:%SZ) \
+  --start-time $(date -u -v-24H +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ) \
   --region us-east-1
 
 # Check for new access keys created
 aws cloudtrail lookup-events \
   --lookup-attributes AttributeKey=EventName,AttributeValue=CreateAccessKey \
-  --start-time $(date -u -v-24H +%Y-%m-%dT%H:%M:%SZ) \
+  --start-time $(date -u -v-24H +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ) \
   --region us-east-1
 ```
 
@@ -148,9 +148,9 @@ aws cloudtrail lookup-events \
    NEW_ACCESS_KEY_ID=$(echo ${NEW_KEY} | jq -r '.AccessKey.AccessKeyId')
    NEW_SECRET_KEY=$(echo ${NEW_KEY} | jq -r '.AccessKey.SecretAccessKey')
 
-   echo "New Access Key ID: ${NEW_ACCESS_KEY_ID}"
-   echo "New Secret Key: ${NEW_SECRET_KEY}"
    # STORE THIS SECURELY - do not log or echo in shared terminals
+   # WARNING: Avoid echoing secrets to the terminal. Use `kubectl create secret`
+   # directly or pipe from a secure source.
    ```
 
 3. Update the secret in AWS Secrets Manager:
@@ -202,13 +202,13 @@ aws cloudtrail lookup-events \
    for REGION in us-east-1 us-west-2 eu-west-1 ap-southeast-1; do
      echo "=== ${REGION} ==="
      aws ec2 describe-instances --region ${REGION} \
-       --query 'Reservations[].Instances[?LaunchTime>=`'$(date -u -v-24H +%Y-%m-%dT%H:%M:%S)'`].[InstanceId,InstanceType,LaunchTime,State.Name]' \
+       --query 'Reservations[].Instances[?LaunchTime>=`'$(date -u -v-24H +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%S)'`].[InstanceId,InstanceType,LaunchTime,State.Name]' \
        --output table
    done
 
    # Check for unauthorized Lambda functions
    aws lambda list-functions --region us-east-1 \
-     --query 'Functions[?LastModified>=`'$(date -u -v-24H +%Y-%m-%dT%H:%M:%S)'`].[FunctionName,LastModified]'
+     --query 'Functions[?LastModified>=`'$(date -u -v-24H +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%S)'`].[FunctionName,LastModified]'
    ```
 
 ### Scenario B: Database Credentials Leaked (PostgreSQL RDS)
@@ -326,8 +326,8 @@ aws cloudtrail lookup-events \
 3. Check for unauthorized charges or customer data access:
    ```bash
    # Use Stripe CLI to check recent charges from unknown sources
-   stripe charges list --limit 50 --created[gte]=$(date -u -v-24H +%s) 2>/dev/null || \
-     echo "Use Stripe Dashboard: https://dashboard.stripe.com/payments?status[]=successful&created[gte]=$(date -u -v-24H +%s)"
+   stripe charges list --limit 50 --created[gte]=$(date -u -v-24H +%s 2>/dev/null || date -u -d '24 hours ago' +%s) 2>/dev/null || \
+     echo "Use Stripe Dashboard: https://dashboard.stripe.com/payments?status[]=successful&created[gte]=$(date -u -v-24H +%s 2>/dev/null || date -u -d '24 hours ago' +%s)"
 
    # Check for new webhook endpoints (attacker persistence)
    stripe webhook_endpoints list 2>/dev/null || \
@@ -379,6 +379,101 @@ aws cloudtrail lookup-events \
    Anthropic Console -> Usage: https://console.anthropic.com/settings/usage
    Look for: unusual spikes, requests from unexpected models, high token counts
    ```
+
+### Scenario E: Redis / ElastiCache AUTH Token Leaked
+
+**Target: Rotate within 15 minutes.**
+
+1. Rotate the Redis AUTH token:
+   ```bash
+   # Generate a new AUTH token
+   NEW_REDIS_AUTH=$(openssl rand -base64 32 | tr -d '=/+' | head -c 40)
+
+   # Update the ElastiCache replication group auth token
+   aws elasticache modify-replication-group \
+     --replication-group-id cloudthinker-prod-redis \
+     --auth-token "${NEW_REDIS_AUTH}" \
+     --auth-token-update-strategy ROTATE \
+     --apply-immediately \
+     --region us-east-1
+
+   echo "Redis AUTH token rotation initiated at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+   ```
+
+2. Update Secrets Manager and Kubernetes:
+   ```bash
+   aws secretsmanager update-secret \
+     --secret-id cloudthinker/production/redis \
+     --secret-string '{"auth_token":"'"${NEW_REDIS_AUTH}"'"}' \
+     --region us-east-1
+
+   kubectl create secret generic redis-credentials -n production \
+     --from-literal=REDIS_PASSWORD=${NEW_REDIS_AUTH} \
+     --dry-run=client -o yaml | kubectl apply -f -
+
+   # Restart services that connect to Redis
+   kubectl rollout restart deployment/backend -n production
+   kubectl rollout restart deployment/worker-high -n production
+   kubectl rollout restart deployment/worker-low -n production
+   ```
+
+### Scenario F: Slack Bot Token Leaked
+
+**Target: Rotate within 15 minutes.**
+
+1. Regenerate the Slack Bot Token:
+   ```
+   Slack API Dashboard: https://api.slack.com/apps
+   1. Select the CloudThinker app
+   2. Go to "OAuth & Permissions"
+   3. Click "Reinstall to Workspace" (this invalidates the old token)
+   4. Copy the new Bot User OAuth Token (xoxb-...)
+   ```
+
+2. Update the token in infrastructure:
+   ```bash
+   aws secretsmanager update-secret \
+     --secret-id cloudthinker/production/slack \
+     --secret-string '{"bot_token":"'"${NEW_SLACK_BOT_TOKEN}"'"}' \
+     --region us-east-1
+
+   kubectl create secret generic slack-credentials -n production \
+     --from-literal=SLACK_BOT_TOKEN=${NEW_SLACK_BOT_TOKEN} \
+     --dry-run=client -o yaml | kubectl apply -f -
+
+   kubectl rollout restart deployment/slack-integration -n production
+   kubectl rollout status deployment/slack-integration -n production --timeout=120s
+   ```
+
+### Scenario G: JWT Signing Key Leaked
+
+**Target: Rotate within 10 minutes. All existing user sessions will be invalidated.**
+
+1. Generate a new JWT signing key:
+   ```bash
+   NEW_JWT_SECRET=$(openssl rand -base64 64 | tr -d '\n')
+   ```
+
+2. Update the key in infrastructure:
+   ```bash
+   aws secretsmanager update-secret \
+     --secret-id cloudthinker/production/jwt \
+     --secret-string '{"signing_key":"'"${NEW_JWT_SECRET}"'"}' \
+     --region us-east-1
+
+   kubectl create secret generic jwt-credentials -n production \
+     --from-literal=JWT_SECRET_KEY=${NEW_JWT_SECRET} \
+     --dry-run=client -o yaml | kubectl apply -f -
+
+   # Restart backend and any services that verify JWTs
+   kubectl rollout restart deployment/backend -n production
+   kubectl rollout restart deployment/payment-service -n production
+   kubectl rollout status deployment/backend -n production --timeout=300s
+   ```
+
+   > **NOTE**: Rotating the JWT signing key invalidates ALL existing user sessions.
+   > Users will need to log in again. Coordinate with @support-team for communication
+   > if this occurs during business hours.
 
 ### Post-Rotation: Remove Secret from Git History
 
@@ -440,7 +535,7 @@ kubectl get pods -n production -l 'app in (backend,frontend,payment-service,work
   -o custom-columns=NAME:.metadata.name,STATUS:.status.phase,RESTARTS:.status.containerStatuses[0].restartCount
 
 # Verify no new unauthorized resources were created
-aws iam list-users --query 'Users[?CreateDate>=`'$(date -u -v-24H +%Y-%m-%dT%H:%M:%SZ)'`]' --region us-east-1
+aws iam list-users --query 'Users[?CreateDate>=`'$(date -u -v-24H +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)'`]' --region us-east-1
 aws ec2 describe-instances --filters "Name=instance-state-name,Values=running" \
   --query 'Reservations[].Instances[].[InstanceId,InstanceType,LaunchTime,Tags[?Key==`Name`].Value|[0]]' \
   --output table --region us-east-1

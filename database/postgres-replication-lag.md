@@ -42,11 +42,12 @@ aws cloudwatch get-metric-statistics \
   --namespace AWS/RDS \
   --metric-name ReplicaLag \
   --dimensions Name=DBInstanceIdentifier,Value=${REPLICA_INSTANCE_ID} \
-  --start-time $(date -u -d '30 minutes ago' +%Y-%m-%dT%H:%M:%S) \
+  --start-time $(date -u -v-30M +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -d '30 minutes ago' +%Y-%m-%dT%H:%M:%S) \
   --end-time $(date -u +%Y-%m-%dT%H:%M:%S) \
   --period 60 \
   --statistics Average Maximum \
-  --region ${AWS_REGION}
+  --region ${AWS_REGION} \
+  --output table
 ```
 
 ```bash
@@ -165,11 +166,12 @@ aws cloudwatch get-metric-statistics \
   --namespace AWS/RDS \
   --metric-name NetworkReceiveThroughput \
   --dimensions Name=DBInstanceIdentifier,Value=${REPLICA_INSTANCE_ID} \
-  --start-time $(date -u -d '30 minutes ago' +%Y-%m-%dT%H:%M:%S) \
+  --start-time $(date -u -v-30M +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -d '30 minutes ago' +%Y-%m-%dT%H:%M:%S) \
   --end-time $(date -u +%Y-%m-%dT%H:%M:%S) \
   --period 60 \
   --statistics Average Maximum \
-  --region ${AWS_REGION}
+  --region ${AWS_REGION} \
+  --output table
 ```
 
 ```bash
@@ -178,11 +180,12 @@ aws cloudwatch get-metric-statistics \
   --namespace AWS/RDS \
   --metric-name NetworkTransmitThroughput \
   --dimensions Name=DBInstanceIdentifier,Value=${PRIMARY_INSTANCE_ID} \
-  --start-time $(date -u -d '30 minutes ago' +%Y-%m-%dT%H:%M:%S) \
+  --start-time $(date -u -v-30M +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -d '30 minutes ago' +%Y-%m-%dT%H:%M:%S) \
   --end-time $(date -u +%Y-%m-%dT%H:%M:%S) \
   --period 60 \
   --statistics Average Maximum \
-  --region ${AWS_REGION}
+  --region ${AWS_REGION} \
+  --output table
 ```
 
 ### Step 5: Check Replica Resource Utilization
@@ -193,11 +196,12 @@ aws cloudwatch get-metric-statistics \
   --namespace AWS/RDS \
   --metric-name CPUUtilization \
   --dimensions Name=DBInstanceIdentifier,Value=${REPLICA_INSTANCE_ID} \
-  --start-time $(date -u -d '30 minutes ago' +%Y-%m-%dT%H:%M:%S) \
+  --start-time $(date -u -v-30M +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -d '30 minutes ago' +%Y-%m-%dT%H:%M:%S) \
   --end-time $(date -u +%Y-%m-%dT%H:%M:%S) \
   --period 60 \
   --statistics Average Maximum \
-  --region ${AWS_REGION}
+  --region ${AWS_REGION} \
+  --output table
 ```
 
 ```bash
@@ -206,11 +210,12 @@ aws cloudwatch get-metric-statistics \
   --namespace AWS/RDS \
   --metric-name WriteIOPS \
   --dimensions Name=DBInstanceIdentifier,Value=${REPLICA_INSTANCE_ID} \
-  --start-time $(date -u -d '30 minutes ago' +%Y-%m-%dT%H:%M:%S) \
+  --start-time $(date -u -v-30M +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -d '30 minutes ago' +%Y-%m-%dT%H:%M:%S) \
   --end-time $(date -u +%Y-%m-%dT%H:%M:%S) \
   --period 60 \
   --statistics Average Maximum \
-  --region ${AWS_REGION}
+  --region ${AWS_REGION} \
+  --output table
 ```
 
 ```bash
@@ -219,11 +224,12 @@ aws cloudwatch get-metric-statistics \
   --namespace AWS/RDS \
   --metric-name FreeableMemory \
   --dimensions Name=DBInstanceIdentifier,Value=${REPLICA_INSTANCE_ID} \
-  --start-time $(date -u -d '30 minutes ago' +%Y-%m-%dT%H:%M:%S) \
+  --start-time $(date -u -v-30M +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -d '30 minutes ago' +%Y-%m-%dT%H:%M:%S) \
   --end-time $(date -u +%Y-%m-%dT%H:%M:%S) \
   --period 60 \
   --statistics Average Minimum \
-  --region ${AWS_REGION}
+  --region ${AWS_REGION} \
+  --output table
 ```
 
 ## Mitigation Steps
@@ -428,11 +434,12 @@ The replica cannot replay WAL fast enough because it is CPU-bound or IOPS-limite
      --namespace AWS/RDS \
      --metric-name CPUUtilization \
      --dimensions Name=DBInstanceIdentifier,Value=${REPLICA_INSTANCE_ID} \
-     --start-time $(date -u -d '15 minutes ago' +%Y-%m-%dT%H:%M:%S) \
+     --start-time $(date -u -v-15M +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -d '15 minutes ago' +%Y-%m-%dT%H:%M:%S) \
      --end-time $(date -u +%Y-%m-%dT%H:%M:%S) \
      --period 60 \
      --statistics Average \
-     --region ${AWS_REGION}
+     --region ${AWS_REGION} \
+     --output table
    ```
 
    ```bash
@@ -441,11 +448,12 @@ The replica cannot replay WAL fast enough because it is CPU-bound or IOPS-limite
      --namespace AWS/RDS \
      --metric-name ReadIOPS \
      --dimensions Name=DBInstanceIdentifier,Value=${REPLICA_INSTANCE_ID} \
-     --start-time $(date -u -d '15 minutes ago' +%Y-%m-%dT%H:%M:%S) \
+     --start-time $(date -u -v-15M +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -d '15 minutes ago' +%Y-%m-%dT%H:%M:%S) \
      --end-time $(date -u +%Y-%m-%dT%H:%M:%S) \
      --period 60 \
      --statistics Average Maximum \
-     --region ${AWS_REGION}
+     --region ${AWS_REGION} \
+     --output table
    ```
 
 2. Reduce query load on the replica:
@@ -548,11 +556,12 @@ aws cloudwatch get-metric-statistics \
   --namespace AWS/RDS \
   --metric-name ReplicaLag \
   --dimensions Name=DBInstanceIdentifier,Value=${REPLICA_INSTANCE_ID} \
-  --start-time $(date -u -d '10 minutes ago' +%Y-%m-%dT%H:%M:%S) \
+  --start-time $(date -u -v-10M +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -d '10 minutes ago' +%Y-%m-%dT%H:%M:%S) \
   --end-time $(date -u +%Y-%m-%dT%H:%M:%S) \
   --period 60 \
   --statistics Average \
-  --region ${AWS_REGION}
+  --region ${AWS_REGION} \
+  --output table
 ```
 
 ```bash

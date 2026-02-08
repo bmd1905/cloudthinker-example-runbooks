@@ -267,7 +267,13 @@ The node has too many processes, often caused by fork bombs, excessive thread cr
    cat /proc/sys/kernel/pid_max
 
    # Top PID consumers by cgroup (identifies pod)
+   # cgroup v1
    for cg in /sys/fs/cgroup/pids/kubepods/burstable/pod*/; do
+     pids=$(cat "${cg}pids.current" 2>/dev/null)
+     [ -n "$pids" ] && echo "${pids} ${cg}"
+   done | sort -rn | head -10
+   # cgroup v2 (EKS 1.28+)
+   for cg in /sys/fs/cgroup/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod*.slice/; do
      pids=$(cat "${cg}pids.current" 2>/dev/null)
      [ -n "$pids" ] && echo "${pids} ${cg}"
    done | sort -rn | head -10
@@ -426,9 +432,11 @@ AWS reports instance or system status check failures.
 
 2. If system status check failed (AWS hardware issue):
 
+   > **WARNING**: If using EKS managed node groups, do not manually stop/start EC2 instances. Instead, use `aws eks update-nodegroup-config` or terminate the instance and let the ASG replace it.
+
    ```bash
    # Stop and start the instance (migrates to new hardware)
-   # NOTE: This only works for EBS-backed instances
+   # NOTE: This only works for EBS-backed instances and self-managed node groups
    aws ec2 stop-instances --instance-ids ${INSTANCE_ID} --region ${AWS_REGION}
    aws ec2 wait instance-stopped --instance-ids ${INSTANCE_ID} --region ${AWS_REGION}
    aws ec2 start-instances --instance-ids ${INSTANCE_ID} --region ${AWS_REGION}
@@ -444,16 +452,24 @@ AWS reports instance or system status check failures.
 
 ### Post-Mitigation: Verify ASG Replacement
 
-After terminating a node, ensure the ASG launches a replacement:
+After terminating a node, ensure the ASG launches a replacement.
+
+**Before terminating**, look up the ASG name (this lookup will fail after the instance is terminated):
 
 ```bash
-# Check ASG desired vs actual count
+# Look up the ASG BEFORE terminating the instance
 ASG_NAME=$(aws autoscaling describe-auto-scaling-instances \
   --instance-ids ${INSTANCE_ID} \
   --query 'AutoScalingInstances[0].AutoScalingGroupName' \
   --output text \
   --region ${AWS_REGION})
+echo "ASG: ${ASG_NAME}"
+```
 
+After termination, verify the ASG replaces the node:
+
+```bash
+# Check ASG desired vs actual count
 aws autoscaling describe-auto-scaling-groups \
   --auto-scaling-group-names ${ASG_NAME} \
   --query 'AutoScalingGroups[0].{Desired:DesiredCapacity,Min:MinSize,Max:MaxSize,Instances:Instances[*].{Id:InstanceId,State:LifecycleState}}' \

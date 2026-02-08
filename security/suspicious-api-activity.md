@@ -84,7 +84,7 @@ aws cloudwatch get-metric-statistics \
   --namespace "AWS/WAFV2" \
   --metric-name "BlockedRequests" \
   --dimensions Name=WebACL,Value=cloudthinker-prod-waf Name=Region,Value=us-east-1 Name=Rule,Value=ALL \
-  --start-time $(date -u -v-1H +%Y-%m-%dT%H:%M:%S) \
+  --start-time $(date -u -v-1H +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%S) \
   --end-time $(date -u +%Y-%m-%dT%H:%M:%S) \
   --period 300 \
   --statistics Sum \
@@ -95,7 +95,7 @@ aws wafv2 get-sampled-requests \
   --web-acl-arn ${WAF_ACL_ARN} \
   --rule-metric-name RateBasedRule \
   --scope REGIONAL \
-  --time-window StartTime=$(date -u -v-1H +%Y-%m-%dT%H:%M:%S),EndTime=$(date -u +%Y-%m-%dT%H:%M:%S) \
+  --time-window StartTime=$(date -u -v-1H +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%S),EndTime=$(date -u +%Y-%m-%dT%H:%M:%S) \
   --max-items 100 \
   --region us-east-1
 ```
@@ -170,8 +170,9 @@ echo "Unique attacking IPs in last hour: ${UNIQUE_IP_COUNT}"
      --query 'IPSet.Addresses' --output json)
 
    # Add the attacking IP (CIDR /32 for single IP)
-   UPDATED_ADDRESSES=$(echo ${CURRENT_ADDRESSES} | jq '. + ["'${ATTACKING_IP}'/32"]')
+   UPDATED_ADDRESSES=$(echo ${CURRENT_ADDRESSES} | jq -r '. + ["'${ATTACKING_IP}'/32"] | .[]')
 
+   # --addresses expects space-separated CIDR strings, not a JSON array
    aws wafv2 update-ip-set \
      --scope REGIONAL \
      --region us-east-1 \
@@ -190,7 +191,7 @@ echo "Unique attacking IPs in last hour: ${UNIQUE_IP_COUNT}"
      --namespace "AWS/WAFV2" \
      --metric-name "BlockedRequests" \
      --dimensions Name=WebACL,Value=cloudthinker-prod-waf Name=Region,Value=us-east-1 Name=Rule,Value=BlockedIPSet \
-     --start-time $(date -u -v-5M +%Y-%m-%dT%H:%M:%S) \
+     --start-time $(date -u -v-5M +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -d '5 minutes ago' +%Y-%m-%dT%H:%M:%S) \
      --end-time $(date -u +%Y-%m-%dT%H:%M:%S) \
      --period 60 \
      --statistics Sum \
@@ -419,7 +420,7 @@ aws cloudwatch get-metric-statistics \
   --namespace "AWS/WAFV2" \
   --metric-name "BlockedRequests" \
   --dimensions Name=WebACL,Value=cloudthinker-prod-waf Name=Region,Value=us-east-1 Name=Rule,Value=ALL \
-  --start-time $(date -u -v-10M +%Y-%m-%dT%H:%M:%S) \
+  --start-time $(date -u -v-10M +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -d '10 minutes ago' +%Y-%m-%dT%H:%M:%S) \
   --end-time $(date -u +%Y-%m-%dT%H:%M:%S) \
   --period 60 \
   --statistics Sum \
@@ -455,8 +456,9 @@ IP_SET_LOCK_TOKEN=$(aws wafv2 get-ip-set --scope REGIONAL --region us-east-1 \
   --name cloudthinker-blocked-ips --id ${IP_SET_ID} \
   --query 'LockToken' --output text)
 
-UPDATED_ADDRESSES=$(echo ${CURRENT_ADDRESSES} | jq '[.[] | select(. != "'${BLOCKED_IP}'/32")]')
+UPDATED_ADDRESSES=$(echo ${CURRENT_ADDRESSES} | jq -r '[.[] | select(. != "'${BLOCKED_IP}'/32")] | .[]')
 
+# --addresses expects space-separated CIDR strings, not a JSON array
 aws wafv2 update-ip-set \
   --scope REGIONAL \
   --region us-east-1 \

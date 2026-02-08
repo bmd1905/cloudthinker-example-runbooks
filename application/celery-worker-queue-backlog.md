@@ -37,13 +37,13 @@ Celery task queues have accumulated a backlog exceeding the configured threshold
 
 ```bash
 # Check all queue lengths in Redis
-kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 \
+kubectl exec -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 \
   LLEN celery
 
-kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 \
+kubectl exec -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 \
   LLEN worker-high
 
-kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 \
+kubectl exec -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 \
   LLEN worker-low
 ```
 
@@ -63,20 +63,20 @@ kubectl get pods -n production -l app.kubernetes.io/component=celery-worker \
 
 ```bash
 # List registered workers
-kubectl exec -it -n production deploy/backend -- celery -A app.celery inspect active
+kubectl exec -n production deploy/backend -- celery -A app.celery inspect active
 
 # Check reserved (prefetched) tasks per worker
-kubectl exec -it -n production deploy/backend -- celery -A app.celery inspect reserved
+kubectl exec -n production deploy/backend -- celery -A app.celery inspect reserved
 
 # Check registered task types
-kubectl exec -it -n production deploy/backend -- celery -A app.celery inspect registered
+kubectl exec -n production deploy/backend -- celery -A app.celery inspect registered
 ```
 
 ### Step 4: Check for stuck or long-running tasks
 
 ```bash
 # Show tasks that have been running for a long time
-kubectl exec -it -n production deploy/backend -- celery -A app.celery inspect active \
+kubectl exec -n production deploy/backend -- celery -A app.celery inspect active \
   2>/dev/null | grep -E "started|id|name"
 
 # Check worker logs for errors
@@ -88,11 +88,11 @@ kubectl logs -n production -l app=worker-low --tail=200 --since=30m | grep -iE "
 
 ```bash
 # Peek at the next 10 tasks in worker-high queue
-kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 \
+kubectl exec -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 \
   LRANGE worker-high 0 9
 
 # Count task types in the queue (sample first 100)
-kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 \
+kubectl exec -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 \
   LRANGE worker-high 0 99 | python3 -c "
 import sys, json
 tasks = {}
@@ -151,8 +151,8 @@ Legitimate spike in task volume requires more consumer capacity.
 
 3. Verify new pods are consuming tasks:
    ```bash
-   watch -n 5 "kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 LLEN worker-high && \
-     kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 LLEN worker-low"
+   watch -n 10 "kubectl exec -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 LLEN worker-high && \
+     kubectl exec -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 LLEN worker-low"
    ```
 
 ### Scenario C: Stuck / poison tasks blocking the queue
@@ -162,18 +162,18 @@ A specific task type is failing repeatedly and consuming worker slots.
 1. Identify the failing task:
    ```bash
    kubectl logs -n production -l app=worker-high --tail=500 --since=1h | \
-     grep -oP "Task \K[a-z_.]+(?=\[)" | sort | uniq -c | sort -rn | head -10
+     grep -oE "Task [a-z_.]+\[" | sed 's/^Task //; s/\[$//' | sort | uniq -c | sort -rn | head -10
    ```
 
 2. Revoke stuck tasks by ID:
    ```bash
-   kubectl exec -it -n production deploy/backend -- celery -A app.celery control revoke ${TASK_ID} --terminate --signal=SIGKILL
+   kubectl exec -n production deploy/backend -- celery -A app.celery control revoke ${TASK_ID} --terminate --signal=SIGKILL
    ```
 
 3. Purge a specific queue if it contains only poison messages:
    ```bash
    # DANGER: This deletes ALL tasks in the queue. Confirm before running.
-   kubectl exec -it -n production deploy/backend -- celery -A app.celery purge -Q ${QUEUE_NAME} -f
+   kubectl exec -n production deploy/backend -- celery -A app.celery purge -Q ${QUEUE_NAME} -f
    ```
 
 4. If a specific task type is the problem, disable it temporarily:
@@ -192,13 +192,13 @@ Workers cannot connect to the Redis broker.
 
 1. Test Redis connectivity from a worker pod:
    ```bash
-   kubectl exec -it -n production $(kubectl get pod -n production -l app=worker-high -o jsonpath='{.items[0].metadata.name}') \
+   kubectl exec -n production $(kubectl get pod -n production -l app=worker-high -o jsonpath='{.items[0].metadata.name}') \
      -- redis-cli -h ${REDIS_HOST} -p 6379 PING
    ```
 
 2. Check Redis connection count:
    ```bash
-   kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 INFO clients | grep connected_clients
+   kubectl exec -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 INFO clients | grep connected_clients
    ```
 
 3. If Redis is unreachable, see the Redis Memory Pressure runbook for broker health steps.
@@ -207,11 +207,11 @@ Workers cannot connect to the Redis broker.
 
 ```bash
 # Confirm queue depths are decreasing
-kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 LLEN worker-high
-kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 LLEN worker-low
+kubectl exec -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 LLEN worker-high
+kubectl exec -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 LLEN worker-low
 
 # Confirm workers are actively processing
-kubectl exec -it -n production deploy/backend -- celery -A app.celery inspect active
+kubectl exec -n production deploy/backend -- celery -A app.celery inspect active
 
 # Check worker pod health
 kubectl get pods -n production -l app.kubernetes.io/component=celery-worker -o wide

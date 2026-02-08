@@ -112,7 +112,7 @@ If the load spike is temporary (marketing event, batch job, etc.) and expected t
 
    ```bash
    kubectl patch hpa ${HPA_NAME} -n production \
-     --patch '{"spec":{"maxReplicas":${NEW_MAX_REPLICAS}}}'
+     --type merge -p "{\"spec\":{\"maxReplicas\":${NEW_MAX_REPLICAS}}}"
    ```
 
    Recommended temporary increases:
@@ -134,7 +134,7 @@ If the load spike is temporary (marketing event, batch job, etc.) and expected t
 
    ```bash
    kubectl patch hpa ${HPA_NAME} -n production \
-     --patch '{"spec":{"maxReplicas":${ORIGINAL_MAX_REPLICAS}}}'
+     --type merge -p "{\"spec\":{\"maxReplicas\":${ORIGINAL_MAX_REPLICAS}}}"
    ```
 
 ### Scenario B: Sustained Growth (Permanent Capacity Increase)
@@ -164,7 +164,7 @@ If traffic has grown organically and the current max is no longer sufficient:
 
    ```bash
    kubectl patch hpa ${HPA_NAME} -n production \
-     --patch '{"spec":{"maxReplicas":${NEW_MAX_REPLICAS}}}'
+     --type merge -p "{\"spec\":{\"maxReplicas\":${NEW_MAX_REPLICAS}}}"
    ```
 
 5. Verify EKS node group has capacity. If nodes are also near capacity, request a node group scale-up:
@@ -243,7 +243,7 @@ If raising max replicas caused issues (e.g., node resource pressure, costs too h
 
    ```bash
    kubectl patch hpa ${HPA_NAME} -n production \
-     --patch '{"spec":{"maxReplicas":${ORIGINAL_MAX_REPLICAS}}}'
+     --type merge -p "{\"spec\":{\"maxReplicas\":${ORIGINAL_MAX_REPLICAS}}}"
    ```
 
 2. If node group was scaled up, revert:

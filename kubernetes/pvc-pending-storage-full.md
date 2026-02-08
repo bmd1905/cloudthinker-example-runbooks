@@ -81,7 +81,7 @@ kubectl logs -n kube-system -l app=ebs-csi-controller -c csi-provisioner --tail=
 
 ```bash
 # Check disk usage inside pods using the volume
-kubectl exec -it -n production ${POD_NAME} -- df -h
+kubectl exec -n production ${POD_NAME} -- df -h
 
 # Check disk usage across all pods with PVCs
 kubectl get pods -n production -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' | while read pod; do
@@ -95,7 +95,7 @@ done
 ```bash
 # List EBS volumes tagged for the EKS cluster
 aws ec2 describe-volumes \
-  --filters "Name=tag:kubernetes.io/cluster/cloudthinker-prod,Values=owned" \
+  --filters "Name=tag:kubernetes.io/cluster/cloudthinker-production,Values=owned" \
   --query "Volumes[].[VolumeId,Size,State,AvailabilityZone,Attachments[0].InstanceId]" \
   --output table
 
@@ -164,7 +164,7 @@ The PV is bound and in use, but the filesystem is at or near 100%.
 1. Check current PVC size and usage:
    ```bash
    kubectl get pvc ${PVC_NAME} -n production -o jsonpath='{.spec.resources.requests.storage}'
-   kubectl exec -it -n production ${POD_NAME} -- df -h ${MOUNT_PATH}
+   kubectl exec -n production ${POD_NAME} -- df -h ${MOUNT_PATH}
    ```
 
 2. Verify the StorageClass allows expansion:
@@ -202,24 +202,24 @@ Volume is critically full and needs immediate space recovery.
 
 1. Identify large files inside the pod:
    ```bash
-   kubectl exec -it -n production ${POD_NAME} -- du -sh ${MOUNT_PATH}/* | sort -rh | head -20
+   kubectl exec -n production ${POD_NAME} -- du -sh ${MOUNT_PATH}/* | sort -rh | head -20
    ```
 
 2. Clean up known safe targets:
    ```bash
    # Remove old log files (if logs are mounted on the PV)
-   kubectl exec -it -n production ${POD_NAME} -- find ${MOUNT_PATH}/logs -name "*.log" -mtime +7 -delete
+   kubectl exec -n production ${POD_NAME} -- find ${MOUNT_PATH}/logs -name "*.log" -mtime +7 -delete
 
    # Remove temp files
-   kubectl exec -it -n production ${POD_NAME} -- find ${MOUNT_PATH}/tmp -type f -mtime +1 -delete
+   kubectl exec -n production ${POD_NAME} -- find ${MOUNT_PATH}/tmp -type f -mtime +1 -delete
 
    # Truncate a large log file without deleting it (preserves file handle)
-   kubectl exec -it -n production ${POD_NAME} -- truncate -s 0 ${MOUNT_PATH}/logs/app.log
+   kubectl exec -n production ${POD_NAME} -- truncate -s 0 ${MOUNT_PATH}/logs/app.log
    ```
 
 3. Verify space was recovered:
    ```bash
-   kubectl exec -it -n production ${POD_NAME} -- df -h ${MOUNT_PATH}
+   kubectl exec -n production ${POD_NAME} -- df -h ${MOUNT_PATH}
    ```
 
 ### Scenario E: AZ mismatch between PV and node
@@ -260,7 +260,7 @@ kubectl get pvc ${PVC_NAME} -n production
 kubectl get pods -n production -l app=${APP_LABEL}
 
 # Confirm disk usage is healthy (below 80%)
-kubectl exec -it -n production ${POD_NAME} -- df -h ${MOUNT_PATH}
+kubectl exec -n production ${POD_NAME} -- df -h ${MOUNT_PATH}
 
 # Check Datadog monitors have cleared
 # https://app.datadoghq.com/monitors/manage?q=PVCPending%20OR%20PersistentVolumeUsageHigh
@@ -312,6 +312,8 @@ velero restore create --from-backup ${BACKUP_NAME}
 - [Redis Memory Pressure / OOM](../database/redis-memory-pressure.md)
 - [Celery Worker Queue Backlog](../application/celery-worker-queue-backlog.md)
 - [Unexpected Cloud Spend Spike](../cloud-cost/unexpected-spend-spike.md)
+- [Kubernetes Node Not Ready](node-not-ready.md)
+- [Pod CrashLoopBackOff](pod-crashloopbackoff.md)
 
 ## Changelog
 

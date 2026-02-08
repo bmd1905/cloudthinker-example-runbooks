@@ -33,7 +33,7 @@ A pod in the `production` namespace is stuck in a CrashLoopBackOff state, meanin
 ### Step 1: Identify the crashing pod(s)
 
 ```bash
-kubectl get pods -n production --field-selector=status.phase!=Running | grep -i crashloop
+kubectl get pods -n production -o wide | grep -iE 'crashloopbackoff|error|imagepullbackoff'
 ```
 
 Or list all pods with restart counts above zero:
@@ -192,8 +192,10 @@ The pod cannot start because a referenced ConfigMap or Secret does not exist.
 4. Recreate the secret from AWS Secrets Manager if needed:
 
    ```bash
-   aws secretsmanager get-secret-value --secret-id cloudthinker/production/${SECRET_NAME} --query 'SecretString' --output text | \
-     kubectl create secret generic ${SECRET_NAME} -n production --from-literal=value=-
+   SECRET_VALUE=$(aws secretsmanager get-secret-value --secret-id cloudthinker/production/${SECRET_NAME} --query 'SecretString' --output text)
+   kubectl create secret generic ${SECRET_NAME} -n production \
+     --from-literal=key="${SECRET_VALUE}" \
+     --dry-run=client -o yaml | kubectl apply -f -
    ```
 
 ### Scenario D: Image Pull Failure

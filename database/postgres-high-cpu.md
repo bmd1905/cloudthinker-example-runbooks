@@ -42,7 +42,7 @@ aws cloudwatch get-metric-statistics \
   --namespace AWS/RDS \
   --metric-name CPUUtilization \
   --dimensions Name=DBInstanceIdentifier,Value=cloudthinker-prod-db \
-  --start-time $(date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%S) \
+  --start-time $(date -u -v-1H +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%S) \
   --end-time $(date -u +%Y-%m-%dT%H:%M:%S) \
   --period 300 \
   --statistics Average Maximum \
@@ -200,7 +200,7 @@ One or more queries are consuming disproportionate CPU.
      --namespace AWS/RDS \
      --metric-name CPUUtilization \
      --dimensions Name=DBInstanceIdentifier,Value=cloudthinker-prod-db \
-     --start-time $(date -u -d '10 minutes ago' +%Y-%m-%dT%H:%M:%S) \
+     --start-time $(date -u -v-10M +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -d '10 minutes ago' +%Y-%m-%dT%H:%M:%S) \
      --end-time $(date -u +%Y-%m-%dT%H:%M:%S) \
      --period 60 \
      --statistics Average \
@@ -234,6 +234,8 @@ A query is scanning entire tables instead of using indexes.
    EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT) ${SLOW_QUERY};
    "
    ```
+
+   > **WARNING**: `EXPLAIN ANALYZE` actually *executes* the query. For destructive queries (UPDATE, DELETE) or very slow queries, use `EXPLAIN` without `ANALYZE` first.
 
 3. Create the missing index (use CONCURRENTLY to avoid table locks):
    ```bash
@@ -341,7 +343,7 @@ aws cloudwatch get-metric-statistics \
   --namespace AWS/RDS \
   --metric-name CPUUtilization \
   --dimensions Name=DBInstanceIdentifier,Value=cloudthinker-prod-db \
-  --start-time $(date -u -d '30 minutes ago' +%Y-%m-%dT%H:%M:%S) \
+  --start-time $(date -u -v-30M +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -d '30 minutes ago' +%Y-%m-%dT%H:%M:%S) \
   --end-time $(date -u +%Y-%m-%dT%H:%M:%S) \
   --period 60 \
   --statistics Average \

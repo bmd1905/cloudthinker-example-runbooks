@@ -151,15 +151,28 @@ nslookup backend.production.svc.cluster.local
 
 2. If OOMKilled, increase memory limits:
    ```bash
-   # Edit the CoreDNS deployment to increase resources
-   kubectl edit deployment coredns -n kube-system
-   # Change resources:
-   #   limits:
-   #     memory: 512Mi    (increase from default 170Mi)
-   #     cpu: 500m
-   #   requests:
-   #     memory: 256Mi
-   #     cpu: 100m
+   # Patch the CoreDNS deployment to increase resources
+   kubectl patch deployment coredns -n kube-system --type=strategic -p '{
+     "spec": {
+       "template": {
+         "spec": {
+           "containers": [{
+             "name": "coredns",
+             "resources": {
+               "limits": {
+                 "memory": "512Mi",
+                 "cpu": "500m"
+               },
+               "requests": {
+                 "memory": "256Mi",
+                 "cpu": "100m"
+               }
+             }
+           }]
+         }
+       }
+     }
+   }'
    ```
 
 3. Force restart CoreDNS pods:
@@ -334,7 +347,7 @@ nslookup backend.production.svc.cluster.local
      --namespace "AWS/Route53Resolver" \
      --metric-name "InboundQueryVolume" \
      --dimensions Name=EndpointId,Value=${RESOLVER_ENDPOINT_ID} \
-     --start-time $(date -u -v-1H +%Y-%m-%dT%H:%M:%S) \
+     --start-time $(date -u -v-1H +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%S) \
      --end-time $(date -u +%Y-%m-%dT%H:%M:%S) \
      --period 60 \
      --statistics Sum \
@@ -352,7 +365,10 @@ nslookup backend.production.svc.cluster.local
 3. Enable NodeLocal DNSCache to reduce pressure on CoreDNS and VPC resolver:
    ```bash
    # Deploy NodeLocal DNSCache DaemonSet
-   kubectl apply -f https://raw.githubusercontent.com/kubernetes/kubernetes/master/cluster/addons/dns/nodelocaldns/nodelocaldns.yaml
+   # NOTE: The URL below points to the `master` branch, which may change without notice.
+   # For production use, pin to a specific release tag, e.g.:
+   # https://raw.githubusercontent.com/kubernetes/kubernetes/v1.31.0/cluster/addons/dns/nodelocaldns/nodelocaldns.yaml
+   kubectl apply -f https://raw.githubusercontent.com/kubernetes/kubernetes/v1.31.0/cluster/addons/dns/nodelocaldns/nodelocaldns.yaml
 
    # Verify it is running
    kubectl get daemonset node-local-dns -n kube-system
@@ -360,6 +376,9 @@ nslookup backend.production.svc.cluster.local
 
 4. If throttling is acute, increase CoreDNS cache TTL temporarily:
    ```bash
+   # Patch the CoreDNS ConfigMap to increase cache TTL
+   # NOTE: This is an interactive command. For a scriptable alternative, use kubectl apply
+   # with the full ConfigMap (see Scenario B, step 3) and set "cache 300" instead of "cache 30".
    kubectl edit configmap coredns -n kube-system
    # Change: cache 30
    # To:     cache 300
@@ -503,8 +522,11 @@ Expected: All nslookup commands return valid IPs; SERVFAIL count is 0; all appli
 If DNS configuration changes cause further issues:
 
 ```bash
-# Rollback CoreDNS ConfigMap to previous version
+# Rollback CoreDNS deployment to previous version
 kubectl rollout undo deployment/coredns -n kube-system
+# WARNING: `kubectl rollout undo` reverts the Deployment spec but does NOT revert
+# ConfigMap changes. If you modified the CoreDNS ConfigMap, you must also manually
+# restore the previous ConfigMap (see Scenario B, step 3 for the default Corefile).
 
 # If ndots changes caused issues, remove the dnsConfig patch
 kubectl patch deployment backend -n production --type=json -p '[

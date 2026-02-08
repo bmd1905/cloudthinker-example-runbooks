@@ -5,7 +5,6 @@ Operational runbooks for CloudThinker's Incident Management.
 ## Structure
 
 ```
-runbooks/
 ├── database/        # PostgreSQL, Redis incidents
 ├── kubernetes/      # K8s cluster and workload issues
 ├── application/     # API, workers, service-level issues
@@ -43,6 +42,27 @@ runbooks/
 | 16 | [Credential / Secret Leak Response](security/credential-leak-response.md) | Security | Critical | Hard |
 | 17 | [Suspicious API Activity](security/suspicious-api-activity.md) | Security | High | Hard |
 | 18 | [Right-sizing Over-provisioned Instances](cloud-cost/right-sizing-instances.md) | Cloud Cost | Low | Hard |
+
+## Alert Quick Reference
+
+| Alert Name | Runbook |
+|------------|---------|
+| `RDSCPUUtilizationHigh` | [PostgreSQL High CPU Usage](database/postgres-high-cpu.md) |
+| `RDSReplicationLagHigh` | [PostgreSQL Replication Lag](database/postgres-replication-lag.md) |
+| `PgBouncerConnectionPoolExhausted` | [PostgreSQL Connection Pool Exhaustion](database/postgres-connection-pool-exhaustion.md) |
+| `RedisMemoryUtilizationHigh` | [Redis Memory Pressure](database/redis-memory-pressure.md) |
+| `PodCrashLoopBackOff` | [Pod CrashLoopBackOff](kubernetes/pod-crashloopbackoff.md) |
+| `HPAMaxReplicasReached` | [HPA Max Replicas Reached](kubernetes/hpa-max-replicas-reached.md) |
+| `PVCPendingOrStorageFull` | [PVC Pending / Storage Full](kubernetes/pvc-pending-storage-full.md) |
+| `KubernetesNodeNotReady` | [Kubernetes Node Not Ready](kubernetes/node-not-ready.md) |
+| `SSLCertificateExpiringSoon` | [SSL/TLS Certificate Expiry](networking/ssl-certificate-expiry.md) |
+| `DNSResolutionFailure` | [DNS Resolution Failure](networking/dns-resolution-failure.md) |
+| `APIP99LatencySLABreach` | [API P99 Latency SLA Breach](application/api-high-latency.md) |
+| `CeleryQueueBacklog` | [Celery Worker Queue Backlog](application/celery-worker-queue-backlog.md) |
+| `ApplicationMemoryLeakDetected` | [Application Memory Leak](application/memory-leak-diagnosis.md) |
+| `CredentialLeakDetected` | [Credential / Secret Leak Response](security/credential-leak-response.md) |
+| `SuspiciousAPIActivity` | [Suspicious API Activity](security/suspicious-api-activity.md) |
+| `CloudSpendAnomaly` | [Unexpected Cloud Spend Spike](cloud-cost/unexpected-spend-spike.md) |
 
 ## Conventions
 

@@ -71,15 +71,26 @@ kubectl describe pod ${POD_NAME} -n production | grep -A 5 "Limits:\|Requests:\|
 
 ```bash
 # Check container memory metrics from cgroup (inside the pod)
+
+# cgroup v2 (EKS 1.28+, default)
+kubectl exec -n production ${POD_NAME} -- cat /sys/fs/cgroup/memory.current
+kubectl exec -n production ${POD_NAME} -- cat /sys/fs/cgroup/memory.max
+
+# cgroup v1 (legacy)
 kubectl exec -n production ${POD_NAME} -- cat /sys/fs/cgroup/memory/memory.usage_in_bytes
 kubectl exec -n production ${POD_NAME} -- cat /sys/fs/cgroup/memory/memory.limit_in_bytes
 ```
 
 ```bash
-# Calculate memory usage percentage
+# Calculate memory usage percentage (auto-detects cgroup v1 vs v2)
 kubectl exec -n production ${POD_NAME} -- sh -c '
-  usage=$(cat /sys/fs/cgroup/memory/memory.usage_in_bytes)
-  limit=$(cat /sys/fs/cgroup/memory/memory.limit_in_bytes)
+  if [ -f /sys/fs/cgroup/memory.current ]; then
+    usage=$(cat /sys/fs/cgroup/memory.current)
+    limit=$(cat /sys/fs/cgroup/memory.max)
+  else
+    usage=$(cat /sys/fs/cgroup/memory/memory.usage_in_bytes)
+    limit=$(cat /sys/fs/cgroup/memory/memory.limit_in_bytes)
+  fi
   pct=$((usage * 100 / limit))
   echo "Usage: $((usage / 1024 / 1024)) MB / $((limit / 1024 / 1024)) MB ($pct%)"
 '
@@ -272,6 +283,8 @@ Deep profiling to identify the exact code path causing the leak. Best done on a 
    " > /tmp/tracemalloc_baseline.json
    ```
 
+   > **NOTE**: This `tracemalloc` snippet only traces allocations within its own script execution, not the running application process. For production profiling, enable tracemalloc at application startup by setting `PYTHONTRACEMALLOC=1` environment variable, or add `tracemalloc.start()` to the app's entrypoint.
+
 3. Wait for memory to grow (30-60 minutes), then take a comparison snapshot:
 
    ```bash
@@ -345,7 +358,7 @@ Celery workers accumulate memory over time due to task-level leaks, global state
 1. Check per-worker memory usage:
 
    ```bash
-   kubectl exec -n production deploy/${WORKER_DEPLOYMENT} -- celery -A app.celery_app inspect stats \
+   kubectl exec -n production deploy/${WORKER_DEPLOYMENT} -- celery -A app.celery inspect stats \
      | python3 -c "
    import sys, json
    data = json.load(sys.stdin)
@@ -426,6 +439,8 @@ Python's garbage collector only tracks Python objects. Memory allocated by C ext
    ```
 
 2. If C-extension leak is confirmed, use `memory_profiler` for line-by-line analysis:
+
+   > **WARNING**: Installing packages in production pods may fail on read-only filesystems and violates security best practices. Prefer using a debug sidecar or building a debug image with the tools pre-installed. Only use this as a last resort with approval from the security team.
 
    ```bash
    # Install memory_profiler in the pod (temporary)

@@ -73,7 +73,7 @@ for NODE in $(kubectl get nodes -o jsonpath='{.items[*].metadata.name}'); do
     --namespace "AWS/EC2" \
     --metric-name "CPUUtilization" \
     --dimensions Name=InstanceId,Value=${INSTANCE_ID} \
-    --start-time $(date -u -v-14d +%Y-%m-%dT%H:%M:%S) \
+    --start-time $(date -u -v-14d +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -d '14 days ago' +%Y-%m-%dT%H:%M:%S) \
     --end-time $(date -u +%Y-%m-%dT%H:%M:%S) \
     --period 3600 \
     --statistics Average Maximum \
@@ -120,7 +120,7 @@ aws cloudwatch get-metric-statistics \
   --namespace "AWS/RDS" \
   --metric-name "CPUUtilization" \
   --dimensions Name=DBInstanceIdentifier,Value=cloudthinker-prod-db \
-  --start-time $(date -u -v-14d +%Y-%m-%dT%H:%M:%S) \
+  --start-time $(date -u -v-14d +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -d '14 days ago' +%Y-%m-%dT%H:%M:%S) \
   --end-time $(date -u +%Y-%m-%dT%H:%M:%S) \
   --period 3600 \
   --statistics Average Maximum \
@@ -133,7 +133,7 @@ aws cloudwatch get-metric-statistics \
   --namespace "AWS/RDS" \
   --metric-name "FreeableMemory" \
   --dimensions Name=DBInstanceIdentifier,Value=cloudthinker-prod-db \
-  --start-time $(date -u -v-14d +%Y-%m-%dT%H:%M:%S) \
+  --start-time $(date -u -v-14d +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -d '14 days ago' +%Y-%m-%dT%H:%M:%S) \
   --end-time $(date -u +%Y-%m-%dT%H:%M:%S) \
   --period 3600 \
   --statistics Average Minimum \
@@ -146,7 +146,7 @@ aws cloudwatch get-metric-statistics \
   --namespace "AWS/RDS" \
   --metric-name "DatabaseConnections" \
   --dimensions Name=DBInstanceIdentifier,Value=cloudthinker-prod-db \
-  --start-time $(date -u -v-14d +%Y-%m-%dT%H:%M:%S) \
+  --start-time $(date -u -v-14d +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -d '14 days ago' +%Y-%m-%dT%H:%M:%S) \
   --end-time $(date -u +%Y-%m-%dT%H:%M:%S) \
   --period 3600 \
   --statistics Average Maximum \
@@ -169,7 +169,7 @@ aws cloudwatch get-metric-statistics \
   --namespace "AWS/ElastiCache" \
   --metric-name "EngineCPUUtilization" \
   --dimensions Name=CacheClusterId,Value=cloudthinker-prod-redis-001 \
-  --start-time $(date -u -v-14d +%Y-%m-%dT%H:%M:%S) \
+  --start-time $(date -u -v-14d +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -d '14 days ago' +%Y-%m-%dT%H:%M:%S) \
   --end-time $(date -u +%Y-%m-%dT%H:%M:%S) \
   --period 3600 \
   --statistics Average Maximum \
@@ -182,7 +182,7 @@ aws cloudwatch get-metric-statistics \
   --namespace "AWS/ElastiCache" \
   --metric-name "DatabaseMemoryUsagePercentage" \
   --dimensions Name=CacheClusterId,Value=cloudthinker-prod-redis-001 \
-  --start-time $(date -u -v-14d +%Y-%m-%dT%H:%M:%S) \
+  --start-time $(date -u -v-14d +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -d '14 days ago' +%Y-%m-%dT%H:%M:%S) \
   --end-time $(date -u +%Y-%m-%dT%H:%M:%S) \
   --period 3600 \
   --statistics Average Maximum \
@@ -202,7 +202,7 @@ aws elasticache describe-cache-clusters \
 ```bash
 # Get current monthly compute costs by service
 aws ce get-cost-and-usage \
-  --time-period Start=$(date -u -v-30d +%Y-%m-%d),End=$(date -u +%Y-%m-%d) \
+  --time-period Start=$(date -u -v-30d +%Y-%m-%d 2>/dev/null || date -u -d '30 days ago' +%Y-%m-%d),End=$(date -u +%Y-%m-%d) \
   --granularity MONTHLY \
   --metrics "UnblendedCost" \
   --group-by Type=DIMENSION,Key=SERVICE \
@@ -220,7 +220,7 @@ aws ce get-cost-and-usage \
 
 # Get cost breakdown by instance type
 aws ce get-cost-and-usage \
-  --time-period Start=$(date -u -v-30d +%Y-%m-%d),End=$(date -u +%Y-%m-%d) \
+  --time-period Start=$(date -u -v-30d +%Y-%m-%d 2>/dev/null || date -u -d '30 days ago' +%Y-%m-%d),End=$(date -u +%Y-%m-%d) \
   --granularity MONTHLY \
   --metrics "UnblendedCost" \
   --group-by Type=DIMENSION,Key=INSTANCE_TYPE \
@@ -445,7 +445,7 @@ aws savingsplans describe-savings-plans \
      --namespace "AWS/ElastiCache" \
      --metric-name "BytesUsedForCache" \
      --dimensions Name=CacheClusterId,Value=cloudthinker-prod-redis-001 \
-     --start-time $(date -u -v-1H +%Y-%m-%dT%H:%M:%S) \
+     --start-time $(date -u -v-1H +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%S) \
      --end-time $(date -u +%Y-%m-%dT%H:%M:%S) \
      --period 300 \
      --statistics Maximum \
@@ -603,8 +603,9 @@ aws savingsplans describe-savings-plans \
 3. Install Vertical Pod Autoscaler for continuous right-sizing:
    ```bash
    # Install VPA if not already present
-   kubectl apply -f https://github.com/kubernetes/autoscaler/releases/latest/download/vpa-v1-crd-gen.yaml
-   kubectl apply -f https://github.com/kubernetes/autoscaler/releases/latest/download/vpa-rbac.yaml
+   # See: https://github.com/kubernetes/autoscaler/tree/master/vertical-pod-autoscaler#installation
+   git clone https://github.com/kubernetes/autoscaler.git /tmp/k8s-autoscaler
+   /tmp/k8s-autoscaler/vertical-pod-autoscaler/hack/vpa-up.sh
 
    # Create VPA objects in recommendation mode (does not auto-apply)
    for DEPLOY in backend frontend worker-high worker-low executor payment-service; do
@@ -648,7 +649,7 @@ kubectl top pods -n production --sort-by=cpu | head -10
 
 # Verify cost savings in Cost Explorer (visible after 24-48 hours)
 aws ce get-cost-forecast \
-  --time-period Start=$(date -u +%Y-%m-%d),End=$(date -u -v+30d +%Y-%m-%d) \
+  --time-period Start=$(date -u +%Y-%m-%d),End=$(date -u -v+30d +%Y-%m-%d 2>/dev/null || date -u -d '+30 days' +%Y-%m-%d) \
   --granularity MONTHLY \
   --metric "UNBLENDED_COST" \
   --filter '{
@@ -662,7 +663,7 @@ aws ce get-cost-forecast \
 # Compare forecasted vs previous month spend
 echo "Compare with previous month:"
 aws ce get-cost-and-usage \
-  --time-period Start=$(date -u -v-30d +%Y-%m-%d),End=$(date -u +%Y-%m-%d) \
+  --time-period Start=$(date -u -v-30d +%Y-%m-%d 2>/dev/null || date -u -d '30 days ago' +%Y-%m-%d),End=$(date -u +%Y-%m-%d) \
   --granularity MONTHLY \
   --metrics "UnblendedCost" \
   --filter '{

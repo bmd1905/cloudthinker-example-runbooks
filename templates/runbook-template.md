@@ -5,6 +5,7 @@
 | Field | Value |
 |-------|-------|
 | **Severity** | Critical / High / Medium / Low |
+| **Difficulty** | Easy / Medium / Hard |
 | **Service** | service-name |
 | **Owner** | @team-name |
 | **Last Reviewed** | YYYY-MM-DD |

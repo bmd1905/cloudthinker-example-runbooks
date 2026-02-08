@@ -39,7 +39,7 @@ Redis memory usage has exceeded the warning threshold (typically 80% of `maxmemo
 # https://grafana.internal.cloudthinker.io/d/redis-overview/redis-cluster-overview
 
 # Connect to Redis via a backend pod
-kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 INFO memory
+kubectl exec -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 INFO memory
 ```
 
 Key fields to check:
@@ -51,41 +51,42 @@ Key fields to check:
 ### Step 2: Check eviction and key statistics
 
 ```bash
-kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 INFO stats | grep -E "evicted_keys|keyspace_hits|keyspace_misses|expired_keys"
+kubectl exec -n production deploy/backend -- bash -c 'redis-cli -h ${REDIS_HOST} -p 6379 INFO stats | grep -E "evicted_keys|keyspace_hits|keyspace_misses|expired_keys"'
 ```
 
 ```bash
-kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 INFO keyspace
+kubectl exec -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 INFO keyspace
 ```
 
 ### Step 3: Identify large keys consuming memory
 
 ```bash
 # Scan for the largest keys (non-blocking, production-safe)
-kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 --bigkeys
+kubectl exec -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 --bigkeys
 ```
 
 ```bash
 # Check memory usage of a specific suspicious key
-kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 MEMORY USAGE ${KEY_NAME}
+kubectl exec -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 MEMORY USAGE ${KEY_NAME}
 ```
 
 ### Step 4: Check keys without TTL
 
 ```bash
 # Sample keys from a database and check TTL (-1 = no expiry)
-kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 \
-  SCAN 0 COUNT 100 | tail -n +2 | while read key; do
-    ttl=$(redis-cli -h ${REDIS_HOST} TTL "$key")
+kubectl exec -n production deploy/backend -- bash -c '
+  redis-cli -h ${REDIS_HOST} -p 6379 SCAN 0 COUNT 100 | tail -n +2 | while read key; do
+    ttl=$(redis-cli -h ${REDIS_HOST} -p 6379 TTL "$key")
     if [ "$ttl" = "-1" ]; then echo "NO_TTL: $key"; fi
   done
+'
 ```
 
 ### Step 5: Check connected clients
 
 ```bash
-kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 INFO clients
-kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 CLIENT LIST
+kubectl exec -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 INFO clients
+kubectl exec -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 CLIENT LIST
 ```
 
 ## Mitigation Steps
@@ -96,23 +97,25 @@ Keys that are no longer needed or have grown unexpectedly large.
 
 1. Identify the offending key pattern:
    ```bash
-   kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 --bigkeys
+   kubectl exec -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 --bigkeys
    ```
 
 2. Delete specific stale keys:
    ```bash
    # Delete a single known key
-   kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 DEL ${KEY_NAME}
+   kubectl exec -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 DEL ${KEY_NAME}
 
    # Delete keys matching a pattern (use UNLINK for async, non-blocking delete)
-   kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 \
-     SCAN 0 MATCH "${KEY_PATTERN}:*" COUNT 1000 | tail -n +2 | \
-     xargs -I {} redis-cli -h ${REDIS_HOST} UNLINK {}
+   kubectl exec -n production deploy/backend -- bash -c '
+     redis-cli -h ${REDIS_HOST} -p 6379 SCAN 0 MATCH "${KEY_PATTERN}:*" COUNT 1000 \
+       | tail -n +2 \
+       | xargs -I {} redis-cli -h ${REDIS_HOST} -p 6379 UNLINK {}
+   '
    ```
 
 3. Set TTLs on keys missing expiry:
    ```bash
-   kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 \
+   kubectl exec -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 \
      EXPIRE ${KEY_NAME} 3600
    ```
 
@@ -122,17 +125,30 @@ Celery stores task results in Redis by default. Results without TTL accumulate.
 
 1. Check Celery result key count:
    ```bash
-   kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 \
-     EVAL "return #redis.call('keys','celery-task-meta-*')" 0
+   # WARNING: Do NOT use the KEYS command in production -- it blocks Redis while scanning the entire keyspace.
+   # Use SCAN with a pattern match to count keys safely.
+   kubectl exec -n production deploy/backend -- bash -c '
+     cursor=0; count=0
+     while true; do
+       result=$(redis-cli -h ${REDIS_HOST} -p 6379 SCAN $cursor MATCH "celery-task-meta-*" COUNT 1000)
+       cursor=$(echo "$result" | head -1)
+       keys=$(echo "$result" | tail -n +2)
+       if [ -n "$keys" ]; then
+         count=$((count + $(echo "$keys" | wc -l)))
+       fi
+       if [ "$cursor" = "0" ]; then break; fi
+     done
+     echo "Celery result keys: $count"
+   '
    ```
 
 2. Flush stale Celery results (database 1, if separated):
    ```bash
    # Count keys in db 1
-   kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 -n 1 DBSIZE
+   kubectl exec -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 -n 1 DBSIZE
 
    # Flush only the Celery result backend database
-   kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 -n 1 FLUSHDB ASYNC
+   kubectl exec -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 -n 1 FLUSHDB ASYNC
    ```
 
 3. Fix in application -- set `result_expires` in Celery config:
@@ -147,15 +163,14 @@ High `mem_fragmentation_ratio` (>1.5) wastes allocatable memory.
 
 1. Check fragmentation:
    ```bash
-   kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 \
-     INFO memory | grep mem_fragmentation_ratio
+   kubectl exec -n production deploy/backend -- bash -c 'redis-cli -h ${REDIS_HOST} -p 6379 INFO memory | grep mem_fragmentation_ratio'
    ```
 
 2. Enable active defragmentation (if not already):
    ```bash
-   kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 \
+   kubectl exec -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 \
      CONFIG SET activedefrag yes
-   kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 \
+   kubectl exec -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 \
      CONFIG SET active-defrag-threshold-lower 10
    ```
 
@@ -163,13 +178,13 @@ High `mem_fragmentation_ratio` (>1.5) wastes allocatable memory.
 
 1. Check current eviction policy:
    ```bash
-   kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 \
+   kubectl exec -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 \
      CONFIG GET maxmemory-policy
    ```
 
 2. Set appropriate policy (recommended: `allkeys-lru` for cache workloads):
    ```bash
-   kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 \
+   kubectl exec -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 \
      CONFIG SET maxmemory-policy allkeys-lru
    ```
 
@@ -186,10 +201,17 @@ When legitimate workload has outgrown the instance.
      --output table
    ```
 
-2. Modify to a larger node type (causes brief failover):
+2. Scale to a larger node type.
+
+   > **Note**: `modify-cache-cluster` cannot change `--cache-node-type` directly.
+   > If using a replication group, use `modify-replication-group` with `--cache-node-type`.
+   > For standalone clusters, you must create a new cluster with the desired node type,
+   > restore from a snapshot, and switch over.
+
    ```bash
-   aws elasticache modify-cache-cluster \
-     --cache-cluster-id cloudthinker-redis-prod \
+   # For replication groups (recommended setup): scale the node type (causes brief failover)
+   aws elasticache modify-replication-group \
+     --replication-group-id cloudthinker-redis-prod \
      --cache-node-type ${NEW_NODE_TYPE} \
      --apply-immediately
    ```
@@ -205,13 +227,13 @@ When legitimate workload has outgrown the instance.
 
 ```bash
 # Confirm memory usage is below threshold
-kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 INFO memory | grep used_memory_human
+kubectl exec -n production deploy/backend -- bash -c 'redis-cli -h ${REDIS_HOST} -p 6379 INFO memory | grep used_memory_human'
 
 # Confirm evictions have stopped
-kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 INFO stats | grep evicted_keys
+kubectl exec -n production deploy/backend -- bash -c 'redis-cli -h ${REDIS_HOST} -p 6379 INFO stats | grep evicted_keys'
 
 # Confirm Celery tasks are processing normally
-kubectl exec -it -n production deploy/backend -- celery -A app.celery inspect active_queues
+kubectl exec -n production deploy/backend -- celery -A app.celery inspect active_queues
 
 # Check Datadog monitor has returned to OK
 # https://app.datadoghq.com/monitors/manage?q=RedisMemoryUsageHigh
@@ -225,7 +247,7 @@ If eviction policy change caused unexpected key loss:
 
 ```bash
 # Revert to previous eviction policy
-kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 \
+kubectl exec -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 \
   CONFIG SET maxmemory-policy ${PREVIOUS_POLICY}
 ```
 
@@ -238,7 +260,7 @@ If a `FLUSHDB` was performed in error on the wrong database:
     --query 'Snapshots | sort_by(@, &NodeSnapshots[0].SnapshotCreateTime) | [-1]'
   ```
 
-If vertical scaling causes issues, revert to the previous node type using the same `modify-cache-cluster` command with the original type.
+If vertical scaling causes issues, revert to the previous node type using `modify-replication-group` with the original node type.
 
 ## Escalation
 

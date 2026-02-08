@@ -40,7 +40,7 @@ The backend API P99 latency has exceeded the SLA threshold (500ms for standard e
 # https://app.datadoghq.com/apm/traces?query=service%3Abackend%20%40duration%3A%3E500ms&sort=duration&start=now-15m
 
 # Check API response times from within the cluster
-kubectl exec -it -n production deploy/backend -- python3 -c "
+kubectl exec -n production deploy/backend -- python3 -c "
 import requests, time
 endpoints = ['/api/v1/health', '/api/v1/runbooks', '/api/v1/incidents', '/api/v1/connections']
 for ep in endpoints:
@@ -71,17 +71,17 @@ kubectl describe pods -n production -l app=backend | grep -A 3 -E "State|Reason|
 
 ```bash
 # Check active request count and thread pool
-kubectl exec -it -n production deploy/backend -- curl -s http://localhost:8000/api/v1/health | python3 -m json.tool
+kubectl exec -n production deploy/backend -- curl -s http://localhost:8000/api/v1/health | python3 -m json.tool
 
 # Check uvicorn worker count
-kubectl exec -it -n production deploy/backend -- ps aux | grep uvicorn
+kubectl exec -n production deploy/backend -- ps aux | grep uvicorn
 ```
 
 ### Step 4: Database query performance
 
 ```bash
 # Check for long-running queries on RDS
-kubectl exec -it -n production deploy/backend -- psql "${DATABASE_URL}" -c "
+kubectl exec -n production deploy/backend -- psql "${DATABASE_URL}" -c "
 SELECT pid, now() - pg_stat_activity.query_start AS duration, query, state, wait_event_type
 FROM pg_stat_activity
 WHERE state != 'idle'
@@ -93,7 +93,7 @@ LIMIT 20;
 
 ```bash
 # Check database connection pool usage
-kubectl exec -it -n production deploy/backend -- psql "${DATABASE_URL}" -c "
+kubectl exec -n production deploy/backend -- psql "${DATABASE_URL}" -c "
 SELECT count(*) AS total_connections,
        count(*) FILTER (WHERE state = 'active') AS active,
        count(*) FILTER (WHERE state = 'idle') AS idle,
@@ -106,7 +106,7 @@ WHERE datname = 'cloudthinker';
 ### Step 5: Check Redis cache hit rates
 
 ```bash
-kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 INFO stats | grep -E "keyspace_hits|keyspace_misses"
+kubectl exec -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 INFO stats | grep -E "keyspace_hits|keyspace_misses"
 ```
 
 Calculate hit rate: `hits / (hits + misses) * 100`. Below 80% indicates cache inefficiency contributing to latency.
@@ -115,15 +115,15 @@ Calculate hit rate: `hits / (hits + misses) * 100`. Below 80% indicates cache in
 
 ```bash
 # Check Qdrant vector DB responsiveness
-kubectl exec -it -n production deploy/backend -- curl -s -o /dev/null -w "%{time_total}s" \
+kubectl exec -n production deploy/backend -- curl -s -o /dev/null -w "%{time_total}s" \
   http://qdrant.production.svc.cluster.local:6333/healthz
 
 # Check executor service health
-kubectl exec -it -n production deploy/backend -- curl -s -o /dev/null -w "%{time_total}s" \
+kubectl exec -n production deploy/backend -- curl -s -o /dev/null -w "%{time_total}s" \
   http://executor.production.svc.cluster.local:8080/health
 
 # Check payment-service health
-kubectl exec -it -n production deploy/backend -- curl -s -o /dev/null -w "%{time_total}s" \
+kubectl exec -n production deploy/backend -- curl -s -o /dev/null -w "%{time_total}s" \
   http://payment-service.production.svc.cluster.local:8000/health
 ```
 
@@ -135,7 +135,7 @@ One or more SQL queries are taking significantly longer than expected.
 
 1. Identify the slow queries:
    ```bash
-   kubectl exec -it -n production deploy/backend -- psql "${DATABASE_URL}" -c "
+   kubectl exec -n production deploy/backend -- psql "${DATABASE_URL}" -c "
    SELECT query, calls, mean_exec_time, total_exec_time
    FROM pg_stat_statements
    ORDER BY mean_exec_time DESC
@@ -145,18 +145,18 @@ One or more SQL queries are taking significantly longer than expected.
 
 2. Kill long-running queries causing lock contention:
    ```bash
-   kubectl exec -it -n production deploy/backend -- psql "${DATABASE_URL}" -c "
+   kubectl exec -n production deploy/backend -- psql "${DATABASE_URL}" -c "
    SELECT pg_terminate_backend(pid)
    FROM pg_stat_activity
-   WHERE duration > interval '60 seconds'
-     AND state = 'active'
+   WHERE state = 'active'
+     AND (now() - query_start) > interval '60 seconds'
      AND query NOT ILIKE '%pg_stat_activity%';
    "
    ```
 
 3. Check for missing indexes:
    ```bash
-   kubectl exec -it -n production deploy/backend -- psql "${DATABASE_URL}" -c "
+   kubectl exec -n production deploy/backend -- psql "${DATABASE_URL}" -c "
    SELECT relname, seq_scan, seq_tup_read, idx_scan, idx_tup_fetch
    FROM pg_stat_user_tables
    WHERE seq_scan > 1000
@@ -171,19 +171,19 @@ All database connections are in use, new requests queue waiting for a connection
 
 1. Check current pool usage:
    ```bash
-   kubectl exec -it -n production deploy/backend -- psql "${DATABASE_URL}" -c "
+   kubectl exec -n production deploy/backend -- psql "${DATABASE_URL}" -c "
    SELECT count(*) FROM pg_stat_activity WHERE datname = 'cloudthinker';
    "
    ```
 
 2. Check the configured max connections:
    ```bash
-   kubectl exec -it -n production deploy/backend -- psql "${DATABASE_URL}" -c "SHOW max_connections;"
+   kubectl exec -n production deploy/backend -- psql "${DATABASE_URL}" -c "SHOW max_connections;"
    ```
 
 3. Kill idle-in-transaction connections:
    ```bash
-   kubectl exec -it -n production deploy/backend -- psql "${DATABASE_URL}" -c "
+   kubectl exec -n production deploy/backend -- psql "${DATABASE_URL}" -c "
    SELECT pg_terminate_backend(pid)
    FROM pg_stat_activity
    WHERE state = 'idle in transaction'
@@ -197,13 +197,13 @@ Redis cache has been flushed or keys have expired simultaneously, causing all re
 
 1. Check if cache was recently flushed:
    ```bash
-   kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 INFO stats | grep evicted_keys
-   kubectl exec -it -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 DBSIZE
+   kubectl exec -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 INFO stats | grep evicted_keys
+   kubectl exec -n production deploy/backend -- redis-cli -h ${REDIS_HOST} -p 6379 DBSIZE
    ```
 
 2. Pre-warm critical caches by hitting key endpoints:
    ```bash
-   kubectl exec -it -n production deploy/backend -- python3 -c "
+   kubectl exec -n production deploy/backend -- python3 -c "
    import requests
    warmup = ['/api/v1/runbooks', '/api/v1/providers', '/api/v1/cost-categories']
    for ep in warmup:
@@ -268,11 +268,11 @@ A downstream service (Qdrant, executor, payment-service) is slow, causing the AP
 # https://grafana.internal.cloudthinker.io/d/api-latency/api-latency-overview
 
 # Quick latency test
-kubectl exec -it -n production deploy/backend -- curl -s -o /dev/null -w "Total: %{time_total}s\n" \
+kubectl exec -n production deploy/backend -- curl -s -o /dev/null -w "Total: %{time_total}s\n" \
   http://localhost:8000/api/v1/health
 
 # Confirm no slow queries remain
-kubectl exec -it -n production deploy/backend -- psql "${DATABASE_URL}" -c "
+kubectl exec -n production deploy/backend -- psql "${DATABASE_URL}" -c "
 SELECT count(*) FROM pg_stat_activity WHERE state = 'active' AND query_start < now() - interval '30 seconds';
 "
 

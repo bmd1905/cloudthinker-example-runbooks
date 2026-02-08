@@ -162,17 +162,17 @@ ACM certificates with DNS validation auto-renew if the CNAME validation record s
 3. Add the missing CNAME record to Route 53:
 
    ```bash
-   aws route53 change-resource-record-sets --hosted-zone-id ${HOSTED_ZONE_ID} --change-batch '{
-     "Changes": [{
-       "Action": "UPSERT",
-       "ResourceRecordSet": {
-         "Name": "${VALIDATION_CNAME_NAME}",
-         "Type": "CNAME",
-         "TTL": 300,
-         "ResourceRecords": [{"Value": "${VALIDATION_CNAME_VALUE}"}]
+   aws route53 change-resource-record-sets --hosted-zone-id ${HOSTED_ZONE_ID} --change-batch "{
+     \"Changes\": [{
+       \"Action\": \"UPSERT\",
+       \"ResourceRecordSet\": {
+         \"Name\": \"${VALIDATION_CNAME_NAME}\",
+         \"Type\": \"CNAME\",
+         \"TTL\": 300,
+         \"ResourceRecords\": [{\"Value\": \"${VALIDATION_CNAME_VALUE}\"}]
        }
      }]
-   }'
+   }"
    ```
 
 4. Wait for validation (usually 5-30 minutes):
